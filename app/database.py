@@ -1,6 +1,9 @@
 import sqlite3
 
-DB_FILE = "smart_order.db"
+import os
+
+DB_PATH = "/data/smart_order.db" if os.path.exists("/data") else "smart_order.db"
+DB_FILE = "/data/smart_order.db" if os.path.exists("/data") else "smart_order.db"
 
 
 def get_connection() -> sqlite3.Connection:
@@ -49,3 +52,4 @@ def init_db() -> None:
 
     conn.commit()
     conn.close()
+
