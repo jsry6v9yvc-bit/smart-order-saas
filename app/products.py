@@ -2,32 +2,34 @@ import os
 
 IMAGES_DIR = "images"
 
+STORE_BRAND_NAME = "VORTEX | فورتكس"
+
 PRODUCTS = [
     {
         "id": 1,
         "code": "tiger",
-        "name": "جاكيت تايجر",
+        "name": "جاكيت تايجر أوت دور",
         "price": 1999,
         "sizes": ["S", "M", "L", "XL"],
     },
     {
         "id": 2,
         "code": "black",
-        "name": "جاكيت أسود",
+        "name": "جاكيت بلاك إيديشن (أسود)",
         "price": 2499,
         "sizes": ["S", "M", "L", "XL"],
     },
     {
         "id": 3,
         "code": "white",
-        "name": "جاكيت أبيض",
+        "name": "جاكيت آيس وايت (أبيض)",
         "price": 2499,
         "sizes": ["S", "M", "L", "XL"],
     },
     {
         "id": 4,
         "code": "burgundy",
-        "name": "جاكيت نبيتي",
+        "name": "جاكيت رويال نبيتي (VIP)",
         "price": 2700,
         "sizes": ["S", "M", "L", "XL"],
     },
@@ -69,6 +71,25 @@ def get_sizes_keyboard(product: dict) -> dict:
     if current_row:
         rows.append(current_row)
     return {"inline_keyboard": rows}
+
+
+def get_quantity_keyboard(product_id: int, size: str, qty: int) -> dict:
+    """مؤشر الكمية: زر -، العدد الحالي، زر +، ثم زر تأكيد"""
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "➖", "callback_data": f"qty_dec_{product_id}_{size}_{qty}"},
+                {"text": f"{qty}", "callback_data": "qty_noop"},
+                {"text": "➕", "callback_data": f"qty_inc_{product_id}_{size}_{qty}"},
+            ],
+            [
+                {
+                    "text": "✅ تأكيد الكمية والمتابعة",
+                    "callback_data": f"qty_ok_{product_id}_{size}_{qty}",
+                }
+            ],
+        ]
+    }
 
 
 def get_product_images(product: dict, size: str) -> list[str]:

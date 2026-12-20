@@ -2,9 +2,11 @@ import time
 import requests
 from app.config import TELEGRAM_BOT_TOKEN, ADMIN_CHAT_ID, STORE_ID
 from app.products import (
+    STORE_BRAND_NAME,
     get_product_by_id,
     get_products_keyboard,
     get_sizes_keyboard,
+    get_quantity_keyboard,
     get_product_images,
 )
 from app.orders import (
@@ -30,6 +32,19 @@ def send_message(chat_id: int, text: str, reply_markup: dict | None = None) -> N
         requests.post(url, json=payload, timeout=25)
     except requests.exceptions.RequestException as e:
         print("Error sending message:", e)
+
+
+def edit_message_text(
+    chat_id: int, message_id: int, text: str, reply_markup: dict | None = None
+) -> None:
+    url = f"{BASE_URL}/editMessageText"
+    payload = {"chat_id": chat_id, "message_id": message_id, "text": text}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    try:
+        requests.post(url, json=payload, timeout=25)
+    except requests.exceptions.RequestException as e:
+        print("Error editing message:", e)
 
 
 def send_photo(chat_id: int, photo_path: str, caption: str = "") -> None:
@@ -80,7 +95,7 @@ def ask_for_size(chat_id: int, product_id: int) -> None:
     send_message(chat_id, text, reply_markup=get_sizes_keyboard(product))
 
 
-def start_order_after_size(chat_id: int, product_id: int, size: str) -> None:
+def show_images_and_ask_quantity(chat_id: int, product_id: int, size: str) -> None:
     product = get_product_by_id(product_id)
     if not product:
         send_message(chat_id, "عذراً، هذا المنتج غير متوفر حالياً. أرسل /start")
@@ -97,21 +112,43 @@ def start_order_after_size(chat_id: int, product_id: int, size: str) -> None:
             caption = ""
         send_photo(chat_id, img_path, caption=caption)
 
-    # نحفظ المنتج مع المقاس داخل اسمه ليظهر في الطلب وفي ملف Excel بدون تغيير قاعدة البيانات
-    product_with_size = {
+    qty = 1
+    total = product["price"] * qty
+    text = (
+        f"🧥 المنتج: {product['name']}\n"
+        f"📏 المقاس: {size}\n"
+        f"🔢 الكمية: {qty}\n"
+        f"💰 الإجمالي: {total} ج.م\n\n"
+        "اضغط ➕ لزيادة الكمية أو ➖ للتقليل، ثم اضغط تأكيد:"
+    )
+    send_message(
+        chat_id, text, reply_markup=get_quantity_keyboard(product_id, size, qty)
+    )
+
+
+def ask_for_phone(chat_id: int, product_id: int, size: str, qty: int) -> None:
+    product = get_product_by_id(product_id)
+    if not product:
+        send_message(chat_id, "عذراً، هذا المنتج غير متوفر حالياً. أرسل /start")
+        return
+
+    total_price = product["price"] * qty
+    product_with_details = {
         "id": product["id"],
-        "name": f"{product['name']} (مقاس {size})",
-        "price": product["price"],
+        "name": f"{product['name']} (مقاس {size} × {qty})",
+        "price": total_price,
     }
 
     USER_STATES[chat_id] = {
         "step": "awaiting_phone",
-        "product": product_with_size,
+        "product": product_with_details,
     }
 
     send_message(
         chat_id,
-        f"👍 اخترت: {product_with_size['name']} ({product_with_size['price']} ج.م)\n\n"
+        f"👍 ملخص اختيارك:\n"
+        f"{product_with_details['name']}\n"
+        f"💰 الإجمالي: {total_price} ج.م\n\n"
         "من فضلك أرسل **رقم الهاتف** للتواصل:\n"
         "(أو أرسل /cancel لإلغاء الطلب)",
     )
@@ -142,15 +179,15 @@ def finalize_order(
             f"📞 الهاتف: {order['phone']}\n"
             f"📍 العنوان: {order['address']}\n"
             f"🛍️ المنتج: {order['product_name']}\n"
-            f"💰 السعر: {order['price']} ج.م"
+            f"💰 الإجمالي: {order['price']} ج.م"
         )
         send_message(int(ADMIN_CHAT_ID), admin_alert)
 
     return (
-        f"✅ تم تسجيل طلبك بنجاح!\n\n"
+        f"✅ تم تسجيل طلبك بنجاح في {STORE_BRAND_NAME}!\n\n"
         f"رقم الطلب: #{order['order_id']}\n"
         f"المنتج: {order['product_name']}\n"
-        f"السعر: {order['price']} ج.م\n"
+        f"الإجمالي: {order['price']} ج.م\n"
         f"📞 الهاتف: {order['phone']}\n"
         f"📍 العنوان: {order['address']}\n"
         f"الحالة: طلب جديد\n\n"
@@ -163,7 +200,9 @@ def handle_callback_query(callback_query: dict, update_id: int) -> None:
     data = callback_query.get("data", "")
     user = callback_query.get("from", {})
     user_name = user.get("first_name", "عميلنا العزيز")
-    chat_id = callback_query["message"]["chat"]["id"]
+    message = callback_query["message"]
+    chat_id = message["chat"]["id"]
+    message_id = message["message_id"]
 
     print(f"Button clicked by {user_name} ({chat_id}): {data}")
 
@@ -180,7 +219,55 @@ def handle_callback_query(callback_query: dict, update_id: int) -> None:
             product_id = int(parts[1])
             size = parts[2]
             answer_callback_query(callback_id, f"تم اختيار مقاس {size}")
-            start_order_after_size(chat_id, product_id, size)
+            show_images_and_ask_quantity(chat_id, product_id, size)
+            return
+
+    if data == "qty_noop":
+        answer_callback_query(callback_id)
+        return
+
+    if data.startswith("qty_inc_") or data.startswith("qty_dec_"):
+        parts = data.split("_")
+        # qty_inc_{product_id}_{size}_{qty}
+        if len(parts) == 5 and parts[2].isdigit() and parts[4].isdigit():
+            action = parts[1]
+            product_id = int(parts[2])
+            size = parts[3]
+            current_qty = int(parts[4])
+
+            new_qty = current_qty + 1 if action == "inc" else max(1, current_qty - 1)
+            if new_qty == current_qty:
+                answer_callback_query(callback_id, "أقل كمية هي 1")
+                return
+
+            product = get_product_by_id(product_id)
+            if product:
+                total = product["price"] * new_qty
+                text = (
+                    f"🧥 المنتج: {product['name']}\n"
+                    f"📏 المقاس: {size}\n"
+                    f"🔢 الكمية: {new_qty}\n"
+                    f"💰 الإجمالي: {total} ج.م\n\n"
+                    "اضغط ➕ لزيادة الكمية أو ➖ للتقليل، ثم اضغط تأكيد:"
+                )
+                edit_message_text(
+                    chat_id,
+                    message_id,
+                    text,
+                    reply_markup=get_quantity_keyboard(product_id, size, new_qty),
+                )
+            answer_callback_query(callback_id, f"الكمية: {new_qty}")
+            return
+
+    if data.startswith("qty_ok_"):
+        parts = data.split("_")
+        # qty_ok_{product_id}_{size}_{qty}
+        if len(parts) == 5 and parts[2].isdigit() and parts[4].isdigit():
+            product_id = int(parts[2])
+            size = parts[3]
+            qty = int(parts[4])
+            answer_callback_query(callback_id, "تم تأكيد الكمية")
+            ask_for_phone(chat_id, product_id, size, qty)
             return
 
     answer_callback_query(callback_id)
@@ -203,8 +290,7 @@ def handle_message(message: dict, update_id: int) -> None:
     if text == "/start" or text in ("منتجات", "المنتجات", "products"):
         USER_STATES.pop(chat_id, None)
         reply = (
-            f"أهلاً بك يا {user_name}! 👋\n"
-            "مرحباً بك في Smart Order Bot.\n\n"
+            f"أهلاً بك يا {user_name} في {STORE_BRAND_NAME}! 👋\n\n"
             "اختر الجاكيت الذي تريد طلبه بالضغط على الزر بالأسفل:"
         )
         send_message(chat_id, reply, reply_markup=get_products_keyboard())
