@@ -1,9 +1,14 @@
+import os
 import sqlite3
 
-import os
+if os.path.exists("/data"):
+    DB_FILE = "/data/smart_order.db"
+elif os.environ.get("VERCEL"):
+    DB_FILE = "/tmp/smart_order.db"
+else:
+    DB_FILE = "smart_order.db"
 
-DB_PATH = "/data/smart_order.db" if os.path.exists("/data") else "smart_order.db"
-DB_FILE = "/data/smart_order.db" if os.path.exists("/data") else "smart_order.db"
+DB_PATH = DB_FILE
 
 
 def get_connection() -> sqlite3.Connection:
@@ -52,4 +57,3 @@ def init_db() -> None:
 
     conn.commit()
     conn.close()
-
